@@ -56,9 +56,8 @@ npm run db:seed
 npm run dev
 ```
 
-Open **http://localhost:3000** — you'll be redirected to `/login`.
-
-### Environment variables (`.env`)
+ 
+ 
 
 ```env
 DATABASE_URL="file:./dev.db"
