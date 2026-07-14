@@ -1,0 +1,192 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ─────────────────────────────────────────────────────────────
+// Phase 1 (Auth) + Phase 2 (Roles & Permissions)
+// ─────────────────────────────────────────────────────────────
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  roleId Int
+  role   Role @relation(fields: [roleId], references: [id])
+
+  // Per-account effective permissions. The role acts only as a template that
+  // pre-fills these; the admin can then tune the rights of each account.
+  permissions UserPermission[]
+}
+
+model Role {
+  id          Int     @id @default(autoincrement())
+  name        String  @unique // admin | accountant | storekeeper | sales
+  description String?
+
+  users       User[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id          Int     @id @default(autoincrement())
+  key         String  @unique // module.action, e.g. "sales.create"
+  description String?
+
+  roles RolePermission[]
+  users UserPermission[]
+}
+
+// Role → Permission (the template each role grants).
+model RolePermission {
+  roleId       Int
+  permissionId Int
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+// User → Permission (the actual effective rights of each account).
+model UserPermission {
+  userId       Int
+  permissionId Int
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permissionId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Phase 3 (Inventory)
+// ─────────────────────────────────────────────────────────────
+
+model Category {
+  id       Int       @id @default(autoincrement())
+  name     String    @unique
+  products Product[]
+}
+
+model Product {
+  id           Int      @id @default(autoincrement())
+  sku          String   @unique
+  name         String
+  costPrice    Float    @default(0)
+  sellPrice    Float    @default(0)
+  stock        Int      @default(0)
+  reorderLevel Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  categoryId Int?
+  category   Category? @relation(fields: [categoryId], references: [id])
+
+  movements     StockMovement[]
+  salesItems    SalesItem[]
+  purchaseItems PurchaseItem[]
+}
+
+// Every stock change is recorded here. type: in | out | adjust.
+model StockMovement {
+  id        Int      @id @default(autoincrement())
+  productId Int
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  type      String
+  qty       Int // signed: positive adds, negative removes
+  refType   String? // sale | purchase | manual
+  refId     Int?
+  note      String?
+  createdAt DateTime @default(now())
+}
+
+// ─────────────────────────────────────────────────────────────
+// Phase 4 (Sales)
+// ─────────────────────────────────────────────────────────────
+
+model Customer {
+  id        Int      @id @default(autoincrement())
+  name      String
+  phone     String?
+  email     String?
+  balance   Float    @default(0)
+  createdAt DateTime @default(now())
+
+  invoices SalesInvoice[]
+}
+
+model SalesInvoice {
+  id         Int      @id @default(autoincrement())
+  number     String   @unique
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id])
+  userId     Int // who created it (User.id)
+  date       DateTime @default(now())
+  status     String   @default("confirmed")
+  subtotal   Float
+  discount   Float    @default(0)
+  total      Float
+
+  items SalesItem[]
+}
+
+model SalesItem {
+  id        Int          @id @default(autoincrement())
+  invoiceId Int
+  invoice   SalesInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  productId Int
+  product   Product      @relation(fields: [productId], references: [id])
+  qty       Int
+  unitPrice Float
+  lineTotal Float
+}
+
+// ─────────────────────────────────────────────────────────────
+// Phase 5 (Purchases)
+// ─────────────────────────────────────────────────────────────
+
+model Supplier {
+  id        Int      @id @default(autoincrement())
+  name      String
+  phone     String?
+  balance   Float    @default(0)
+  createdAt DateTime @default(now())
+
+  orders PurchaseOrder[]
+}
+
+model PurchaseOrder {
+  id         Int      @id @default(autoincrement())
+  number     String   @unique
+  supplierId Int
+  supplier   Supplier @relation(fields: [supplierId], references: [id])
+  userId     Int
+  date       DateTime @default(now())
+  status     String   @default("received")
+  total      Float
+
+  items PurchaseItem[]
+}
+
+model PurchaseItem {
+  id        Int           @id @default(autoincrement())
+  orderId   Int
+  order     PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId Int
+  product   Product       @relation(fields: [productId], references: [id])
+  qty       Int
+  unitCost  Float
+  lineTotal Float
+}
